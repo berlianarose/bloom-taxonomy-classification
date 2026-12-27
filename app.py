@@ -619,9 +619,11 @@ with tab1:
         c4.metric("Data Test", f"{total_test:,}")
 
     st.warning(
-        "**Catatan keterbatasan dataset:** Satu pola kalimat dalam dataset dapat memiliki 2–3 label "
-        "`bloom_level` yang berbeda sehingga akurasi Bloom lebih menantang. Sebaliknya, "
-        "label `difficulty` sangat terikat pada pola kalimat sehingga skor mendekati 100% mencerminkan struktur data."
+        "**Catatan metodologi & dataset:** Pembagian data menggunakan *template-based split* "
+        "(sekitar 70% Train, 15% Validation, 15% Test) agar pola kalimat pada data uji tidak muncul di data latih. "
+        "Selisih tipis jumlah baris antara Validation (`11,087`) dan Test (`11,061`) terjadi karena pengelompokan per template. "
+        "Pada target `bloom_level`, satu pola kalimat dapat memiliki 2–3 label berbeda sehingga klasifikasi lebih menantang, "
+        "sedangkan `difficulty` sangat terikat pada struktur kalimat sehingga skor tinggi mencerminkan pola dataset."
     )
 
     if not df_test_info.empty and {"bloom_level", "difficulty"}.issubset(df_test_info.columns):
@@ -679,9 +681,27 @@ with tab2:
 
                 col_tbl, col_cht = st.columns([1.25, 1])
                 with col_tbl:
-                    st.caption("Tabel Metrik Lengkap (per Eksperimen E1–E5)")
+                    st.caption("Tabel Metrik Lengkap (baris disorot = F1 Macro tertinggi)")
+                    sort_col_name = (
+                        cols_lower.get("f1_macro")
+                        or cols_lower.get("macro_f1")
+                        or cols_lower.get("test_f1_macro")
+                        or metrik_cols[-1]
+                    )
+                    max_val = tampil_tbl[sort_col_name].max()
+                    kandidat_max = tampil_tbl[tampil_tbl[sort_col_name] == max_val]
+
+                    # Jika ada nilai seri, prioritaskan E5; selain itu ambil baris pertama
+                    kandidat_e5 = kandidat_max[kandidat_max["Eksperimen"].astype(str) == "E5"]
+                    best_idx = kandidat_e5.index[0] if not kandidat_e5.empty else kandidat_max.index[0]
+
+                    def highlight_terbaik(row):
+                        if row.name == best_idx:
+                            return ["background-color: #e0f2fe; color: #0c4a6e; font-weight: 600"] * len(row)
+                        return [""] * len(row)
+
                     st.dataframe(
-                        tampil_tbl.style.format(format_map, na_rep="-"),
+                        tampil_tbl.style.apply(highlight_terbaik, axis=1).format(format_map, na_rep="-"),
                         use_container_width=True,
                         hide_index=True,
                     )
