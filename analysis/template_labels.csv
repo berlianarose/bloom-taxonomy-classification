@@ -1,0 +1,63 @@
+difficulty,Easy,Easy,Medium,Medium,Medium,Hard,Hard,Hard
+bloom,L1,L2,L2,L3,L4,L4,L5,L6
+template,,,,,,,,
+give an example related to <topic>,590,605,0,0,0,0,0,0
+how are different components of <topic> connected,0,0,458,550,484,0,0,0
+how can <topic> be applied to a practical problem,0,0,472,497,516,0,0,0
+how can <topic> be described in simple terms,584,642,0,0,0,0,0,0
+how can <topic> be used in a real-world situation,0,0,484,495,542,0,0,0
+how can the effectiveness of <topic> be improved,0,0,495,519,491,0,0,0
+how could <topic> be adapted to a challenging real-world scenario,0,0,0,0,0,333,310,308
+how could <topic> be improved for a large-scale application,0,0,0,0,0,322,319,312
+how could <topic> be optimized under practical constraints,0,0,0,0,0,309,292,338
+how could <topic> be redesigned for better performance,0,0,0,0,0,321,314,324
+how could a complex problem involving <topic> be solved,0,0,0,0,0,301,338,351
+how could different strategies change the outcome of <topic>,0,0,0,0,0,307,323,345
+how does <topic> affect related processes,0,0,527,479,493,0,0,0
+how does <topic> differ from related approaches,0,0,458,513,471,0,0,0
+how does <topic> work in a practical situation,0,0,466,491,498,0,0,0
+how would <topic> behave under different conditions,0,0,507,504,471,0,0,0
+how would you analyze an unexpected outcome involving <topic>,0,0,0,0,0,296,315,303
+how would you assess the effectiveness of <topic>,0,0,0,0,0,293,318,342
+how would you compare alternative approaches involving <topic>,0,0,0,0,0,319,324,322
+how would you define <topic>,633,600,0,0,0,0,0,0
+how would you design a solution involving <topic>,0,0,0,0,0,346,293,321
+how would you evaluate <topic> in a complex real-world situation,0,0,0,0,0,325,352,335
+how would you explain the practical importance of <topic>,0,0,512,506,496,0,0,0
+how would you handle conflicting factors while applying <topic>,0,0,0,0,0,316,332,327
+how would you justify choosing one approach to <topic> over another,0,0,0,0,0,344,324,298
+how would you respond if a solution based on <topic> failed,0,0,0,0,0,338,292,315
+identify one important aspect of <topic>,631,647,0,0,0,0,0,0
+mention a basic application of <topic>,620,622,0,0,0,0,0,0
+state one characteristic of <topic>,579,643,0,0,0,0,0,0
+what are the advantages of using <topic>,0,0,474,486,497,0,0,0
+what conditions can influence the outcome of <topic>,0,0,492,468,480,0,0,0
+what consequences may result from applying <topic> incorrectly,0,0,458,525,476,0,0,0
+what differences can be observed when applying <topic>,0,0,501,494,533,0,0,0
+what does <topic> mean,610,617,0,0,0,0,0,0
+what evidence would be required to evaluate <topic>,0,0,0,0,0,329,314,331
+what factors influence <topic>,0,0,523,463,515,0,0,0
+what factors should be considered when evaluating <topic>,0,0,0,0,0,308,311,316
+what is <topic>,596,680,0,0,0,0,0,0
+what is a common example of <topic>,665,629,0,0,0,0,0,0
+what is generally understood by <topic>,605,623,0,0,0,0,0,0
+what is one basic feature of <topic>,587,606,0,0,0,0,0,0
+what is the basic idea behind <topic>,576,644,0,0,0,0,0,0
+what is the main purpose of <topic>,630,632,0,0,0,0,0,0
+what is the relationship between major concepts in <topic>,0,0,512,461,541,0,0,0
+what limitations can occur with <topic>,0,0,486,484,476,0,0,0
+what limitations of <topic> could become significant in practice,0,0,0,0,0,312,309,317
+what practical problems can be addressed using <topic>,0,0,480,497,534,0,0,0
+what risks should be considered in a large-scale implementation of <topic>,0,0,0,0,0,328,315,338
+what role does <topic> play,641,667,0,0,0,0,0,0
+what strategy could be developed to improve <topic>,0,0,0,0,0,312,321,323
+what trade-offs should be considered when implementing <topic>,0,0,0,0,0,312,339,326
+where is <topic> commonly used,620,609,0,0,0,0,0,0
+which basic principle applies to <topic>,613,634,0,0,0,0,0,0
+which concept is closely related to <topic>,595,616,0,0,0,0,0,0
+which factors should be considered when applying <topic>,0,0,511,501,462,0,0,0
+which of the following is associated with <topic>,612,594,0,0,0,0,0,0
+which statement best describes <topic>,639,656,0,0,0,0,0,0
+why is <topic> important,653,597,0,0,0,0,0,0
+why is <topic> significant in its field,0,0,462,489,475,0,0,0
+why might one approach to <topic> be preferred over another,0,0,509,505,487,0,0,0

@@ -1,0 +1,19 @@
+task,model,trial,imbalance,use_extras,override,val_f1_macro
+difficulty,rnn,0,cw_os,False,{},0.760456312460276
+difficulty,rnn,1,cw_os,False,"{""dropout"": 0.5, ""lr"": 0.002}",0.7096863029769018
+difficulty,rnn,2,cw_os,False,"{""hidden"": 256, ""dropout"": 0.4, ""lr"": 0.0007}",0.7607470236054383
+difficulty,lstm,0,cw_os,False,{},0.7704191947491825
+difficulty,lstm,1,cw_os,False,"{""dropout"": 0.5, ""lr"": 0.002}",0.7569483548508839
+difficulty,lstm,2,cw_os,False,"{""hidden"": 256, ""dropout"": 0.4, ""lr"": 0.0007}",0.7424426180287039
+difficulty,distilbert,0,none,True,{},0.760725326466691
+difficulty,distilbert,1,none,True,"{""lr"": 5e-05}",0.7779793249380328
+difficulty,distilbert,2,none,True,"{""lr"": 2e-05, ""dropout"": 0.3}",0.7605531182792041
+bloom,rnn,0,none,False,{},0.320657750666889
+bloom,rnn,1,none,False,"{""dropout"": 0.5, ""lr"": 0.002}",0.2617552332148427
+bloom,rnn,2,none,False,"{""hidden"": 256, ""dropout"": 0.4, ""lr"": 0.0007}",0.2861040494898754
+bloom,lstm,0,none,True,{},0.34147124498867126
+bloom,lstm,1,none,True,"{""dropout"": 0.5, ""lr"": 0.002}",0.3233489082204898
+bloom,lstm,2,none,True,"{""hidden"": 256, ""dropout"": 0.4, ""lr"": 0.0007}",0.3406905179880995
+bloom,distilbert,0,none,False,{},0.25854958991152466
+bloom,distilbert,1,none,False,"{""lr"": 5e-05}",0.25569850925881243
+bloom,distilbert,2,none,False,"{""lr"": 2e-05, ""dropout"": 0.3}",0.2559922478610772

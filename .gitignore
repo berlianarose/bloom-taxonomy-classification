@@ -7,8 +7,9 @@ __pycache__/
 *.py[cod]
 *$py.class
 
-# Environment variables
+# Environment variables & script sementara
 .env
+upload_hf.py
 
 # IDE
 .vscode/
@@ -16,4 +17,9 @@ __pycache__/
 
 # OS files
 .DS_Store
-Thumbs.dbmodel/DistilBERT.pt
+Thumbs.db
+
+# Model & eksperimen besar (disimpan di Hugging Face / lokal)
+runs/
+tuning/
+best_models/

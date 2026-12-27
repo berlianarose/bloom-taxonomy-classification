@@ -1,20 +1,32 @@
-"""Dashboard Streamlit: Klasifikasi Tingkat Kognitif Soal (Multi-Task Learning).
-Letakkan file ini sejajar dengan folder data_split, gambar, laporan, dan model.
-"""
 import json
 import re
 from pathlib import Path
 
 import pandas as pd
 import streamlit as st
+import torch
+import torch.nn as nn
+from torch.nn.utils.rnn import pack_padded_sequence, pad_packed_sequence
+from transformers import AutoTokenizer, AutoModelForSequenceClassification
+from huggingface_hub import snapshot_download
 
 BASE = Path(__file__).resolve().parent
-LAPORAN = BASE / "laporan"
-MODEL_DIR = BASE / "model"
+BEST_MODELS = BASE / "best_models"
+COMPARISON = BASE / "comparison"
+DATA_DIR = BASE / "data"
+RUNS_DIR = BASE / "runs"
 
-MODELS = ["RNN", "LSTM", "DistilBERT"]
+# Repo Hugging Face tempat model DistilBERT (atau semua model) disimpan
+HF_REPO_ID = "roseanne04/bloom-distilbert"
+
+MODELS = [
+    ("rnn", "RNN"),
+    ("lstm", "LSTM"),
+    ("distilbert", "DistilBERT"),
+]
+MODEL_NAMES = [label for _, label in MODELS]
 TASKS = {
-    "bloom_level": ["L1", "L2", "L3", "L4", "L5", "L6"],
+    "bloom": ["L1", "L2", "L3", "L4", "L5", "L6"],
     "difficulty": ["Easy", "Medium", "Hard"],
 }
 BLOOM_INFO = [
@@ -26,6 +38,16 @@ BLOOM_INFO = [
     ("L6", "Create (Mencipta)", "Menghasilkan ide, produk, rancangan, atau sudut pandang baru dari berbagai elemen.", "Design, create, construct, formulate, develop"),
 ]
 BLOOM_NAMES = {kode: nama for kode, nama, _, _ in BLOOM_INFO}
+
+EXPERIMENT_INFO = [
+    ("E1", "Baseline", "Teks pertanyaan saja tanpa metadata dan tanpa penanganan imbalance tambahan."),
+    ("E2", "Class Weighting", "Menambahkan pembobotan kelas (class weight) pada fungsi loss untuk menangani ketidakseimbangan label."),
+    ("E3", "Oversampling / Augmentasi", "Menyeimbangkan distribusi kelas pada data latih sebelum pelatihan model."),
+    ("E4", "Metadata Input", "Menambahkan fitur metadata (subject, topic, question_type) bersama teks pertanyaan."),
+    ("E5", "Final (Metadata + Tuning)", "Kombinasi metadata dan penyesuaian hyperparameter terbaik (dipilih berdasarkan Validation Macro F1)."),
+]
+
+TOKEN_RE = re.compile(r"\[sep\]|\w+|[^\w\s]")
 
 st.set_page_config(
     page_title="Klasifikasi Taksonomi Bloom",
@@ -70,135 +92,248 @@ st.markdown(
 )
 
 
+# ---------------- Helper Model ----------------
+def encode_text(text: str, stoi: dict, max_len: int = 128):
+    ids = [stoi.get(t, 1) for t in TOKEN_RE.findall(str(text).lower())][:max_len]
+    return ids or [1]
+
+
+def build_input_text(
+    question: str,
+    use_extras: bool = False,
+    subject: str = "",
+    topic: str = "",
+    question_type: str = "",
+) -> str:
+    q = str(question).strip()
+    if not use_extras:
+        return q
+    subj = str(subject).strip() or "unknown"
+    top = str(topic).strip() or "unknown"
+    qtype = str(question_type).strip() or "unknown"
+    return f"subject: {subj} ; topic: {top} ; question type: {qtype} [SEP] {q}"
+
+
+class RecurrentClassifier(nn.Module):
+    def __init__(self, kind: str, vocab_size: int, n_classes: int, embed_dim: int, hidden: int, layers: int, dropout: float):
+        super().__init__()
+        self.embedding = nn.Embedding(vocab_size, embed_dim, padding_idx=0)
+        rnn_cls = nn.RNN if kind == "rnn" else nn.LSTM
+        self.encoder = rnn_cls(
+            embed_dim, hidden, layers,
+            batch_first=True, bidirectional=True,
+            dropout=dropout if layers > 1 else 0.0,
+        )
+        self.dropout = nn.Dropout(dropout)
+        self.head = nn.Linear(hidden * 4, n_classes)
+
+    def forward(self, input_ids, attention_mask):
+        lengths = attention_mask.sum(1).cpu()
+        x = self.dropout(self.embedding(input_ids))
+        packed = pack_padded_sequence(x, lengths, batch_first=True, enforce_sorted=False)
+        out, _ = pad_packed_sequence(self.encoder(packed)[0], batch_first=True, total_length=input_ids.size(1))
+        mask = attention_mask.unsqueeze(-1).bool()
+        mean = (out * mask).sum(1) / mask.sum(1).clamp(min=1)
+        mx = out.masked_fill(~mask, -1e4).max(1).values
+        return self.head(self.dropout(torch.cat([mean, mx], dim=1)))
+
+
+def _load_cfg(folder: Path) -> dict:
+    for p in [folder / "config.json", folder.parent / "config.json"]:
+        if p.exists():
+            return json.loads(p.read_text(encoding="utf-8"))
+    return {}
+
+
+def _cari_folder_model_lokal(task: str, model_key: str):
+    """Mencari model di runs/<task>/<model_key>/E5 atau best_models/<task>."""
+    kandidat = [
+        RUNS_DIR / task / model_key / "E5",
+        BEST_MODELS / task / model_key,
+        BEST_MODELS / task,
+    ]
+    for folder in kandidat:
+        if not folder.exists():
+            continue
+        cfg = _load_cfg(folder)
+        cfg_model = str(cfg.get("model", "")).lower()
+        if cfg_model == model_key or folder.name.lower() == model_key:
+            return folder
+        weight_dir = folder / "model" if (folder / "model").is_dir() else folder
+        if model_key == "distilbert" and (
+            (weight_dir / "model.safetensors").exists() or (weight_dir / "pytorch_model.bin").exists()
+        ):
+            return folder
+        if model_key in ("rnn", "lstm") and (weight_dir / "model.pt").exists() and cfg_model == model_key:
+            return folder
+    return None
+
+
+@st.cache_resource
+def muat_model(task: str, model_key: str):
+    local_dir = _cari_folder_model_lokal(task, model_key)
+
+    # ---- Jika DistilBERT ----
+    if model_key == "distilbert":
+        weight_dir = None
+        cfg = {}
+        if local_dir is not None:
+            cfg = _load_cfg(local_dir)
+            cand = local_dir / "model" if (local_dir / "model").is_dir() else local_dir
+            if (cand / "model.safetensors").exists() or (cand / "pytorch_model.bin").exists():
+                weight_dir = cand
+
+        # Fallback: unduh dari Hugging Face Hub
+        if weight_dir is None:
+            try:
+                downloaded = snapshot_download(
+                    repo_id=HF_REPO_ID,
+                    allow_patterns=[f"{task}/*", f"{task}/distilbert/*"],
+                )
+                dl_root = Path(downloaded)
+                for cand in [
+                    dl_root / task / "distilbert" / "model",
+                    dl_root / task / "distilbert",
+                    dl_root / task / "model",
+                    dl_root / task,
+                ]:
+                    if (cand / "config.json").exists():
+                        weight_dir = cand
+                        cfg = _load_cfg(cand.parent) or _load_cfg(cand)
+                        break
+            except Exception:
+                return None
+
+        if weight_dir is None:
+            return None
+
+        tokenizer = AutoTokenizer.from_pretrained(str(weight_dir))
+        model = AutoModelForSequenceClassification.from_pretrained(str(weight_dir))
+        model.eval()
+        labels = cfg.get("labels", [])
+        if not labels and hasattr(model.config, "id2label"):
+            labels = [model.config.id2label[i] for i in sorted(model.config.id2label.keys())]
+
+        return {
+            "type": "transformer",
+            "model": model,
+            "tokenizer": tokenizer,
+            "labels": labels or TASKS[task],
+            "use_extras": bool(cfg.get("use_extras", False)),
+            "max_len": int(cfg.get("max_len", 128)),
+        }
+
+    # ---- Jika RNN / LSTM ----
+    if local_dir is None:
+        return None
+    cfg = _load_cfg(local_dir)
+    weight_dir = local_dir / "model" if (local_dir / "model").is_dir() else local_dir
+    pt_path = weight_dir / "model.pt"
+    vocab_path = weight_dir / "vocab.json"
+    if not vocab_path.exists():
+        vocab_path = local_dir / "vocab.json"
+    if not pt_path.exists() or not vocab_path.exists():
+        return None
+
+    stoi = json.loads(vocab_path.read_text(encoding="utf-8"))
+    labels = cfg.get("labels", TASKS[task])
+    model = RecurrentClassifier(
+        kind=cfg.get("model", model_key),
+        vocab_size=len(stoi),
+        n_classes=len(labels),
+        embed_dim=int(cfg.get("embed_dim", 128)),
+        hidden=int(cfg.get("hidden", 128)),
+        layers=int(cfg.get("layers", 1)),
+        dropout=float(cfg.get("dropout", 0.3)),
+    )
+    model.load_state_dict(torch.load(pt_path, map_location="cpu", weights_only=True))
+    model.eval()
+
+    return {
+        "type": "recurrent",
+        "model": model,
+        "stoi": stoi,
+        "labels": labels,
+        "use_extras": bool(cfg.get("use_extras", False)),
+        "max_len": int(cfg.get("max_len", 128)),
+    }
+
+
+def prediksi(bundle: dict, question: str, subject: str = "", topic: str = "", question_type: str = ""):
+    text = build_input_text(question, bundle["use_extras"], subject, topic, question_type)
+    with torch.no_grad():
+        if bundle["type"] == "recurrent":
+            ids = encode_text(text, bundle["stoi"], bundle["max_len"])
+            input_ids = torch.tensor([ids], dtype=torch.long)
+            attention_mask = torch.ones_like(input_ids, dtype=torch.long)
+            logits = bundle["model"](input_ids, attention_mask)
+        else:
+            enc = bundle["tokenizer"](
+                text, return_tensors="pt", truncation=True, padding=True, max_length=bundle["max_len"]
+            )
+            logits = bundle["model"](**enc).logits
+        probs = torch.softmax(logits, dim=-1)[0].cpu().numpy()
+    return pd.Series(probs, index=bundle["labels"])
+
+
 @st.cache_data
 def baca_csv(path, **kwargs):
     return pd.read_csv(path, **kwargs)
 
 
 @st.cache_data
-def baca_ringkasan():
-    return json.loads((BASE / "ringkasan_eksperimen.json").read_text(encoding="utf-8"))
+def baca_global_config():
+    p = BASE / "global_config.json"
+    if p.exists():
+        return json.loads(p.read_text(encoding="utf-8"))
+    return {}
 
 
 @st.cache_data
 def baca_data_test():
-    for nama in MODELS:
-        path = LAPORAN / f"{nama}_prediksi_test.csv"
-        if path.exists():
-            df = pd.read_csv(path)
-            kolom = [k for k in ["question", "bloom_level", "difficulty"] if k in df.columns]
-            return df[kolom].drop_duplicates(subset=["question"]).reset_index(drop=True)
+    if DATA_DIR.exists():
+        for name in ["test.csv", "test_clean.csv", "test_split.csv"]:
+            p = DATA_DIR / name
+            if p.exists():
+                return pd.read_csv(p).reset_index(drop=True)
+        csvs = sorted(DATA_DIR.glob("*test*.csv"))
+        if csvs:
+            return pd.read_csv(csvs[0]).reset_index(drop=True)
     return pd.DataFrame()
 
 
-# ---------------- Model (arsitektur sesuai notebook proyek) ----------------
-@st.cache_resource
-def muat_model(nama):
-    import torch
-    import torch.nn as nn
-
-    cfg = baca_ringkasan()["config"]
-    n_bloom, n_diff = len(TASKS["bloom_level"]), len(TASKS["difficulty"])
-    shared_dim, dropout = cfg["shared_dim"], cfg["dropout"]
-
-    if nama == "DistilBERT":
-        from transformers import AutoConfig, AutoModel, AutoTokenizer
-
-        tokenizer = AutoTokenizer.from_pretrained(MODEL_DIR / "distilbert_tokenizer")
-        bert_cfg = AutoConfig.from_pretrained(MODEL_DIR / "distilbert_config")
-
-        class Net(nn.Module):
-            def __init__(self):
-                super().__init__()
-                self.encoder = AutoModel.from_config(bert_cfg)
-                self.shared = nn.Sequential(
-                    nn.Dropout(dropout),
-                    nn.Linear(bert_cfg.dim, shared_dim),
-                    nn.ReLU(),
-                    nn.Dropout(dropout),
-                )
-                self.bloom_head = nn.Linear(shared_dim, n_bloom)
-                self.diff_head = nn.Linear(shared_dim, n_diff)
-
-            def forward(self, input_ids, attention_mask):
-                out = self.encoder(input_ids=input_ids, attention_mask=attention_mask)
-                h = self.shared(out.last_hidden_state[:, 0])
-                return self.bloom_head(h), self.diff_head(h)
-
-        def siapkan(teks):
-            max_len = cfg["distilbert"]["max_length"]
-            enc = tokenizer(teks, truncation=True, max_length=max_len, return_tensors="pt")
-            return {k: enc[k] for k in ("input_ids", "attention_mask")}
-    else:
-        vocab = json.loads((MODEL_DIR / "vocab.json").read_text(encoding="utf-8"))
-        cell = nn.RNN if nama == "RNN" else nn.LSTM
-
-        class Net(nn.Module):
-            def __init__(self):
-                super().__init__()
-                self.embedding = nn.Embedding(len(vocab), cfg["embed_dim"], padding_idx=0)
-                self.encoder = cell(
-                    cfg["embed_dim"], cfg["hidden_dim"], batch_first=True, bidirectional=True
-                )
-                self.shared = nn.Sequential(
-                    nn.Dropout(dropout),
-                    nn.Linear(cfg["hidden_dim"] * 2, shared_dim),
-                    nn.ReLU(),
-                    nn.Dropout(dropout),
-                )
-                self.bloom_head = nn.Linear(shared_dim, n_bloom)
-                self.diff_head = nn.Linear(shared_dim, n_diff)
-
-            def forward(self, input_ids):
-                out, _ = self.encoder(self.embedding(input_ids))
-                h = self.shared(out.mean(1))
-                return self.bloom_head(h), self.diff_head(h)
-
-        def siapkan(teks):
-            token = re.findall(r"[a-z0-9]+|[^\sa-z0-9]", teks.lower())
-            return {"input_ids": torch.tensor([[vocab.get(t, 1) for t in token] or [1]])}
-
-    model = Net()
-
-    if nama == "DistilBERT":
-        from huggingface_hub import hf_hub_download
-
-        bobot_path = hf_hub_download(
-            repo_id="roseanne04/bloom-distilbert",
-            filename="DistilBERT.pt"
-        )
-    else:
-        bobot_path = MODEL_DIR / f"{nama}.pt"
-
-    bobot = torch.load(bobot_path, map_location="cpu", weights_only=True)
-    model.load_state_dict(bobot)
-    model.eval()
-    return model, siapkan
-
-
-def prediksi(nama, teks):
-    import torch
-
-    model, siapkan = muat_model(nama)
-    with torch.no_grad():
-        keluaran = model(**siapkan(teks))
-    return {
-        task: pd.Series(torch.softmax(logit, 1)[0].tolist(), index=TASKS[task])
-        for task, logit in zip(TASKS, keluaran)
-    }
-
-
 def urutkan_model(df, col="model"):
-    """Memastikan urutan selalu RNN -> LSTM -> DistilBERT."""
-    df = df[df[col].isin(MODELS)].copy()
-    df[col] = pd.Categorical(df[col], categories=MODELS, ordered=True)
+    order_map = {k: lbl for k, lbl in MODELS}
+    df = df.copy()
+    df[col] = df[col].astype(str).str.lower().map(lambda x: order_map.get(x, x))
+    df = df[df[col].isin(MODEL_NAMES)]
+    df[col] = pd.Categorical(df[col], categories=MODEL_NAMES, ordered=True)
     return df.sort_values(col)
+
+
+def siapkan_kolom_eksperimen(df: pd.DataFrame, model_col: str) -> pd.DataFrame:
+    """Memastikan kolom eksperimen (E1–E5) tersedia dan rapi untuk ditampilkan."""
+    df = df.copy()
+    cols_lower = {c.lower(): c for c in df.columns}
+    exp_col = None
+    for kandidat in ["experiment", "exp", "scenario", "run", "eksperimen", "variant"]:
+        if kandidat in cols_lower:
+            exp_col = cols_lower[kandidat]
+            break
+
+    if exp_col is not None:
+        df["Eksperimen"] = df[exp_col].astype(str)
+    else:
+        # Fallback: beri label E1..En berurutan per model sesuai urutan baris di CSV
+        df["Eksperimen"] = df.groupby(model_col, observed=True).cumcount().add(1).map(lambda n: f"E{n}")
+
+    return df
 
 
 # ---------------- Header & Navigasi Tab ----------------
 st.title("Klasifikasi Tingkat Kognitif Soal")
 st.markdown(
-    '<div class="subtitle">Multi-Task Learning untuk memprediksi level Taksonomi Bloom '
+    '<div class="subtitle">Klasifikasi level Taksonomi Bloom '
     '(L1–L6) dan tingkat kesulitan soal (Easy, Medium, Hard) menggunakan RNN, LSTM, dan DistilBERT.</div>',
     unsafe_allow_html=True,
 )
@@ -215,15 +350,22 @@ with tab1:
     st.subheader("Tentang Proyek")
     st.markdown(
         """
-        Proyek ini menerapkan pendekatan **Multi-Task Learning (MTL)** pada bidang *Natural Language Processing (NLP)*
-        untuk mengklasifikasikan pertanyaan berbahasa Inggris secara otomatis ke dalam dua target sekaligus dalam satu model:
+        Proyek ini menerapkan pendekatan *Natural Language Processing (NLP)*
+        untuk mengklasifikasikan pertanyaan berbahasa Inggris secara otomatis ke dalam dua target:
         1. **Level Kognitif (`bloom_level`)**: 6 tingkat berdasarkan Taksonomi Bloom Revisi (L1 sampai L6).
         2. **Tingkat Kesulitan (`difficulty`)**: 3 tingkat kesulitan soal (*Easy*, *Medium*, dan *Hard*).
 
         Ketiga arsitektur yang dibandingkan secara berurutan adalah **RNN**, **LSTM**, dan **DistilBERT**
-        menggunakan pembagian data (*train*, *validation*, dan *test*) yang sama agar evaluasi bersifat adil.
+        menggunakan pembagian data (*train*, *validation*, dan *test*) berbasis *template* agar evaluasi bebas dari *data leakage*.
         """
     )
+
+    st.subheader("Skenario Eksperimen (E1–E5)")
+    df_exp_info = pd.DataFrame(
+        EXPERIMENT_INFO,
+        columns=["Kode", "Nama Eksperimen", "Deskripsi"],
+    )
+    st.dataframe(df_exp_info, hide_index=True, use_container_width=True)
 
     st.subheader("Kategori Taksonomi Bloom")
     df_bloom_info = pd.DataFrame(
@@ -234,93 +376,112 @@ with tab1:
 
     st.markdown("---")
     st.subheader("Ringkasan Dataset")
-    data = baca_ringkasan()["data"]
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Total Soal", f"{data['total']:,}")
-    c2.metric("Data Train", f"{data['train']:,}")
-    c3.metric("Data Validation", f"{data['val']:,}")
-    c4.metric("Data Test", f"{data['test']:,}")
+    df_test_info = baca_data_test()
+    total_train = len(pd.read_csv(DATA_DIR / "train.csv")) if (DATA_DIR / "train.csv").exists() else 0
+    total_val = len(pd.read_csv(DATA_DIR / "val.csv")) if (DATA_DIR / "val.csv").exists() else 0
+    total_test = len(df_test_info)
+    total_all = total_train + total_val + total_test
+
+    if total_all > 0:
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("Total Soal", f"{total_all:,}")
+        c2.metric("Data Train", f"{total_train:,}")
+        c3.metric("Data Validation", f"{total_val:,}")
+        c4.metric("Data Test", f"{total_test:,}")
 
     st.warning(
         "**Catatan keterbatasan dataset:** Satu pola kalimat dalam dataset dapat memiliki 2–3 label "
-        "`bloom_level` yang berbeda sehingga akurasi Bloom tertahan di sekitar 40%. Sebaliknya, "
+        "`bloom_level` yang berbeda sehingga akurasi Bloom lebih menantang. Sebaliknya, "
         "label `difficulty` sangat terikat pada pola kalimat sehingga skor mendekati 100% mencerminkan struktur data."
     )
 
-    cross = baca_csv(LAPORAN / "crosstab_bloom_difficulty.csv", index_col=0)
-    left, right = st.columns(2)
-    with left:
-        st.write("Distribusi tingkat kognitif (`bloom_level`)")
-        st.bar_chart(cross.sum(axis=1), x_label="Bloom Level", y_label="Jumlah Soal", color="#1e3a8a")
-    with right:
-        st.write("Distribusi tingkat kesulitan (`difficulty`)")
-        st.bar_chart(
-            cross.sum(axis=0).reindex(TASKS["difficulty"]),
-            x_label="Difficulty",
-            y_label="Jumlah Soal",
-            sort=False,
-            color="#334155",
-        )
-
-    st.write("Matriks `bloom_level` vs `difficulty`")
-    st.dataframe(cross, use_container_width=True)
+    if not df_test_info.empty and {"bloom_level", "difficulty"}.issubset(df_test_info.columns):
+        cross = pd.crosstab(df_test_info["bloom_level"], df_test_info["difficulty"])
+        left, right = st.columns(2)
+        with left:
+            st.write("Distribusi tingkat kognitif (`bloom_level`)")
+            st.bar_chart(cross.sum(axis=1), x_label="Bloom Level", y_label="Jumlah Soal", color="#1e3a8a")
+        with right:
+            st.write("Distribusi tingkat kesulitan (`difficulty`)")
+            st.bar_chart(
+                cross.sum(axis=0).reindex([c for c in TASKS["difficulty"] if c in cross.columns]),
+                x_label="Difficulty",
+                y_label="Jumlah Soal",
+                sort=False,
+                color="#334155",
+            )
+        st.write("Matriks `bloom_level` vs `difficulty`")
+        st.dataframe(cross, use_container_width=True)
 
 # ---------------- Tab 2: Perbandingan Model ----------------
 with tab2:
-    st.subheader("Perbandingan Model pada Data Test")
-    st.caption("Urutan model: RNN, LSTM, dan DistilBERT. Seluruh metrik evaluasi ditampilkan langsung.")
+    st.subheader("Perbandingan Model pada Data Test (E1–E5)")
+    st.caption("Urutan model: RNN, LSTM, dan DistilBERT. Setiap baris mencantumkan kode eksperimen (E1–E5).")
 
-    comp_path = LAPORAN / "perbandingan_model.csv"
+    comp_path = COMPARISON / "all_results.csv"
     if comp_path.exists():
         df = baca_csv(comp_path)
-        metrik_cols = [c for c in ["accuracy", "precision_macro", "recall_macro", "f1_macro"] if c in df.columns]
+        cols_lower = {c.lower(): c for c in df.columns}
+        task_col = cols_lower.get("task")
+        model_col = cols_lower.get("model")
+        metrik_cols = [
+            c for c in df.columns
+            if c.lower() in {"accuracy", "precision_macro", "recall_macro", "f1_macro", "macro_f1", "test_accuracy", "test_f1_macro"}
+        ]
 
-        for task in TASKS:
-            judul_task = "Bloom Level (L1–L6)" if task == "bloom_level" else "Difficulty (Easy, Medium, Hard)"
-            st.markdown(f"### Target: {judul_task}")
+        if task_col and model_col and metrik_cols:
+            for task in TASKS:
+                judul_task = "Bloom Level (L1–L6)" if task == "bloom" else "Difficulty (Easy, Medium, Hard)"
+                st.markdown(f"### Target: {judul_task}")
 
-            bagian = urutkan_model(df[df["target"] == task]).set_index("model")
-            tampil = bagian[metrik_cols]
+                bagian = df[df[task_col].astype(str).str.lower() == task]
+                if bagian.empty:
+                    st.info(f"Belum ada data untuk task {task}.")
+                    continue
 
-            col_tbl, col_cht = st.columns([1.15, 1])
-            with col_tbl:
-                st.caption("Tabel Metrik Lengkap")
-                st.dataframe(
-                    tampil.style.format("{:.4f}", na_rep="-"),
-                    use_container_width=True,
+                bagian = urutkan_model(bagian, col=model_col)
+                bagian = siapkan_kolom_eksperimen(bagian, model_col=model_col)
+                bagian = bagian.sort_values([model_col, "Eksperimen"], kind="stable")
+
+                tampil_tbl = bagian[[model_col, "Eksperimen"] + metrik_cols].rename(
+                    columns={model_col: "Model"}
                 )
-            with col_cht:
-                st.caption("Perbandingan Seluruh Metrik")
-                st.bar_chart(tampil, sort=False)
+                format_map = {m: "{:.4f}" for m in metrik_cols}
 
-            st.markdown("---")
+                col_tbl, col_cht = st.columns([1.25, 1])
+                with col_tbl:
+                    st.caption("Tabel Metrik Lengkap (per Eksperimen E1–E5)")
+                    st.dataframe(
+                        tampil_tbl.style.format(format_map, na_rep="-"),
+                        use_container_width=True,
+                        hide_index=True,
+                    )
+                with col_cht:
+                    st.caption("Grafik Perbandingan (Model - Eksperimen)")
+                    chart_df = bagian.copy()
+                    chart_df["Label"] = chart_df[model_col].astype(str) + " - " + chart_df["Eksperimen"].astype(str)
+                    chart_df = chart_df.set_index("Label")[metrik_cols]
+                    st.bar_chart(chart_df, sort=False)
+
+                st.markdown("---")
+        else:
+            st.dataframe(df, use_container_width=True, hide_index=True)
     else:
-        st.info("File laporan/perbandingan_model.csv belum tersedia.")
+        st.info("File comparison/all_results.csv belum tersedia.")
 
 # ---------------- Tab 3: Detail Evaluasi ----------------
 with tab3:
     st.subheader("Detail Evaluasi per Model")
-    st.caption("Menampilkan kurva pelatihan, confusion matrix, dan laporan klasifikasi secara berurutan: RNN, LSTM, dan DistilBERT.")
+    st.caption("Menampilkan confusion matrix dan laporan klasifikasi secara berurutan: RNN, LSTM, dan DistilBERT.")
 
-    for nama_detail in MODELS:
+    for key, nama_detail in MODELS:
         st.markdown(f"## Model: {nama_detail}")
-
-        hist_path = LAPORAN / f"{nama_detail}_history.csv"
-        if hist_path.exists():
-            st.caption("Riwayat Training")
-            riwayat = baca_csv(hist_path).set_index("epoch")
-            kiri, kanan = st.columns(2)
-            with kiri:
-                st.write("Loss (Train vs Validation)")
-                st.line_chart(riwayat[["train_loss", "val_loss"]])
-            with kanan:
-                st.write("Validation Macro F1")
-                st.line_chart(riwayat[["val_f1_bloom", "val_f1_difficulty"]])
 
         st.caption("Confusion Matrix (baris = label asli, kolom = prediksi)")
         for kolom, task in zip(st.columns(2), TASKS):
-            cm_path = LAPORAN / f"{nama_detail}_{task}_cm.csv"
-            if cm_path.exists():
+            folder = _cari_folder_model_lokal(task, key)
+            cm_path = folder / "confusion_matrix_test.csv" if folder else None
+            if cm_path and cm_path.exists():
                 with kolom:
                     st.markdown(f"**{task}**")
                     cm = baca_csv(cm_path, index_col=0)
@@ -329,17 +490,14 @@ with tab3:
                         f"background-color: rgba(30, 58, 138, {v * 0.85:.2f}); "
                         f"color: {'white' if v > 0.55 else '#0f172a'}"
                     )
-                    st.dataframe(
-                        cm.style.apply(lambda _: persen.map(warna), axis=None),
-                        use_container_width=True,
-                    )
-                    rpt_path = LAPORAN / f"{nama_detail}_{task}_report.txt"
+                    st.dataframe(cm.style.apply(lambda _: persen.map(warna), axis=None), use_container_width=True)
+                    rpt_path = folder / "classification_report_test.csv"
                     if rpt_path.exists():
                         with st.expander(f"Classification Report — {nama_detail} ({task})"):
-                            st.code(rpt_path.read_text(encoding="utf-8"))
+                            st.dataframe(baca_csv(rpt_path, index_col=0), use_container_width=True)
 
-        pred_path = LAPORAN / f"{nama_detail}_prediksi_test.csv"
-        if pred_path.exists():
+        pred_path = (folder / "test_predictions.csv") if folder else None
+        if pred_path and pred_path.exists():
             with st.expander(f"Sampel Prediksi Data Test — {nama_detail}"):
                 pred = baca_csv(pred_path)
                 st.caption(f"Menampilkan {min(len(pred), 100):,} dari {len(pred):,} baris")
@@ -357,8 +515,7 @@ with tab4:
 
     tab_manual, tab_sampel = st.tabs(["Input Teks Manual", "Sampel Data Testing"])
 
-    question = ""
-    label_asli = None
+    question, subject, topic, question_type, label_asli = "", "", "", "", None
 
     with tab_manual:
         teks_manual = st.text_area(
@@ -368,19 +525,24 @@ with tab4:
             height=110,
             key="input_manual",
         )
+        m1, m2, m3 = st.columns(3)
+        subj_manual = m1.text_input("Subject (opsional)", "")
+        topic_manual = m2.text_input("Topic (opsional)", "")
+        qtype_manual = m3.text_input("Question Type (opsional)", "")
         tombol_manual = st.button("Analisis dengan Semua Model", type="primary", key="btn_manual")
 
     with tab_sampel:
         df_test = baca_data_test()
         tombol_sampel = False
         if df_test.empty:
-            st.error("File data testing (laporan/*_prediksi_test.csv) tidak ditemukan.")
+            st.error("File data testing tidak ditemukan di folder data/.")
         else:
+            q_col = "question" if "question" in df_test.columns else df_test.columns[0]
             col_s1, col_s2 = st.columns([3, 1])
             with col_s1:
                 filter_kata = st.text_input("Cari kata kunci pada data testing (opsional)", "")
             df_filtered = (
-                df_test[df_test["question"].str.contains(filter_kata, case=False, regex=False)]
+                df_test[df_test[q_col].astype(str).str.contains(filter_kata, case=False, regex=False)]
                 if filter_kata
                 else df_test
             )
@@ -404,114 +566,121 @@ with tab4:
                     daftar_idx,
                     index=default_pos,
                     format_func=lambda i: (
-                        df_test.loc[i, "question"][:110]
-                        + ("..." if len(df_test.loc[i, "question"]) > 110 else "")
+                        str(df_test.loc[i, q_col])[:110]
+                        + ("..." if len(str(df_test.loc[i, q_col])) > 110 else "")
                     ),
                 )
                 baris = df_test.loc[idx_pilih]
-                teks_sampel = baris["question"]
+                teks_sampel = str(baris[q_col])
+                subj_sampel = str(baris.get("subject", ""))
+                topic_sampel = str(baris.get("topic", ""))
+                qtype_sampel = str(baris.get("question_type", ""))
                 label_asli_sampel = {
-                    "bloom_level": baris.get("bloom_level"),
+                    "bloom": baris.get("bloom_level"),
                     "difficulty": baris.get("difficulty"),
                 }
                 st.markdown(f"**Soal terpilih:**\n> {teks_sampel}")
                 st.caption(
-                    f"Label asli — Bloom Level: **{label_asli_sampel['bloom_level']}** | "
+                    f"Label asli — Bloom Level: **{label_asli_sampel['bloom']}** | "
                     f"Difficulty: **{label_asli_sampel['difficulty']}**"
                 )
                 tombol_sampel = st.button("Analisis dengan Semua Model", type="primary", key="btn_sampel")
 
-    # Tentukan teks yang diprediksi
     jalankan = False
     if tombol_manual:
-        question = teks_manual
-        label_asli = None
-        jalankan = True
+        question, subject, topic, question_type, label_asli, jalankan = (
+            teks_manual, subj_manual, topic_manual, qtype_manual, None, True
+        )
     elif tombol_sampel and not df_test.empty and not df_filtered.empty:
-        question = teks_sampel
-        label_asli = label_asli_sampel
-        jalankan = True
+        question, subject, topic, question_type, label_asli, jalankan = (
+            teks_sampel, subj_sampel, topic_sampel, qtype_sampel, label_asli_sampel, True
+        )
 
     if jalankan:
         if not question.strip():
             st.error("Teks soal masih kosong.")
         else:
-            available = [m for m in MODELS if (MODEL_DIR / f"{m}.pt").exists()]
-            if not available:
-                st.error("File model (.pt) tidak ditemukan di folder model/.")
-            else:
-                teks_bersih = " ".join(question.split())
-                outputs = {}
-                with st.spinner("Menjalankan inferensi pada RNN, LSTM, dan DistilBERT..."):
-                    for name in available:
-                        try:
-                            outputs[name] = prediksi(name, teks_bersih)
-                        except Exception as e:
-                            st.error(f"Gagal memuat {name}: {e}")
-
-                if outputs:
-                    st.markdown("---")
-                    st.subheader("Ringkasan Hasil Prediksi")
-                    baris_ringkasan = []
-                    for name in available:
-                        if name not in outputs:
+            outputs = {}
+            with st.spinner("Menjalankan inferensi pada RNN, LSTM, dan DistilBERT..."):
+                for key, name in MODELS:
+                    outputs[name] = {}
+                    for task in TASKS:
+                        bundle = muat_model(task, key)
+                        if bundle is None:
                             continue
-                        p_b = outputs[name]["bloom_level"]
-                        p_d = outputs[name]["difficulty"]
-                        row = {
-                            "Model": name,
-                            "Bloom Level": f"{p_b.idxmax()} ({BLOOM_NAMES[p_b.idxmax()]})",
-                            "Confidence Bloom": f"{p_b.max():.2%}",
-                            "Difficulty": p_d.idxmax(),
-                            "Confidence Difficulty": f"{p_d.max():.2%}",
-                        }
-                        if label_asli and label_asli.get("bloom_level"):
+                        try:
+                            outputs[name][task] = prediksi(bundle, question, subject, topic, question_type)
+                        except Exception as e:
+                            st.error(f"Gagal memprediksi {name} ({task}): {e}")
+
+            if not any(outputs.values()):
+                st.error("Model belum ditemukan. Pastikan folder runs/ atau best_models/ tersedia, atau repo Hugging Face sudah terisi.")
+            else:
+                st.markdown("---")
+                st.subheader("Ringkasan Hasil Prediksi")
+                baris_ringkasan = []
+                for _, name in MODELS:
+                    if not outputs.get(name):
+                        continue
+                    row = {"Model": name}
+                    if "bloom" in outputs[name]:
+                        p_b = outputs[name]["bloom"]
+                        row["Bloom Level"] = f"{p_b.idxmax()} ({BLOOM_NAMES.get(p_b.idxmax(), p_b.idxmax())})"
+                        row["Confidence Bloom"] = f"{p_b.max():.2%}"
+                        if label_asli and label_asli.get("bloom"):
                             row["Status Bloom"] = (
-                                "Sesuai" if p_b.idxmax() == label_asli["bloom_level"]
-                                else f"Asli: {label_asli['bloom_level']}"
+                                "Sesuai" if p_b.idxmax() == label_asli["bloom"]
+                                else f"Asli: {label_asli['bloom']}"
                             )
+                    if "difficulty" in outputs[name]:
+                        p_d = outputs[name]["difficulty"]
+                        row["Difficulty"] = p_d.idxmax()
+                        row["Confidence Difficulty"] = f"{p_d.max():.2%}"
                         if label_asli and label_asli.get("difficulty"):
                             row["Status Difficulty"] = (
                                 "Sesuai" if p_d.idxmax() == label_asli["difficulty"]
                                 else f"Asli: {label_asli['difficulty']}"
                             )
-                        baris_ringkasan.append(row)
+                    baris_ringkasan.append(row)
 
+                if baris_ringkasan:
                     st.dataframe(pd.DataFrame(baris_ringkasan), hide_index=True, use_container_width=True)
 
-                    st.markdown("#### Detail Probabilitas per Model")
-                    for name in available:
-                        if name not in outputs:
-                            continue
-                        st.markdown(f"**{name}**")
-                        col_b, col_d = st.columns(2)
+                st.markdown("#### Detail Probabilitas per Model")
+                for _, name in MODELS:
+                    if not outputs.get(name):
+                        continue
+                    st.markdown(f"**{name}**")
+                    col_b, col_d = st.columns(2)
+                    if "bloom" in outputs[name]:
+                        p_bloom = outputs[name]["bloom"]
+                        idx_b = p_bloom.idxmax()
                         with col_b:
-                            p_bloom = outputs[name]["bloom_level"]
-                            idx_b = p_bloom.idxmax()
                             st.progress(float(p_bloom[idx_b]), text=f"Bloom: {idx_b} ({p_bloom[idx_b]:.2%})")
                             st.dataframe(
                                 pd.DataFrame({
-                                    "Level": TASKS["bloom_level"],
-                                    "Nama": [BLOOM_NAMES[x] for x in TASKS["bloom_level"]],
-                                    "Probabilitas": [float(p_bloom[x]) for x in TASKS["bloom_level"]],
+                                    "Level": list(p_bloom.index),
+                                    "Nama": [BLOOM_NAMES.get(x, x) for x in p_bloom.index],
+                                    "Probabilitas": [float(v) for v in p_bloom.values],
                                 })
                                 .sort_values("Probabilitas", ascending=False)
                                 .style.format({"Probabilitas": "{:.4f}"}),
                                 hide_index=True,
                                 use_container_width=True,
                             )
+                    if "difficulty" in outputs[name]:
+                        p_diff = outputs[name]["difficulty"]
+                        idx_d = p_diff.idxmax()
                         with col_d:
-                            p_diff = outputs[name]["difficulty"]
-                            idx_d = p_diff.idxmax()
                             st.progress(float(p_diff[idx_d]), text=f"Difficulty: {idx_d} ({p_diff[idx_d]:.2%})")
                             st.dataframe(
                                 pd.DataFrame({
-                                    "Difficulty": TASKS["difficulty"],
-                                    "Probabilitas": [float(p_diff[x]) for x in TASKS["difficulty"]],
+                                    "Difficulty": list(p_diff.index),
+                                    "Probabilitas": [float(v) for v in p_diff.values],
                                 })
                                 .sort_values("Probabilitas", ascending=False)
                                 .style.format({"Probabilitas": "{:.4f}"}),
                                 hide_index=True,
                                 use_container_width=True,
                             )
-                        st.markdown("---")
+                    st.markdown("---")

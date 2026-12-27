@@ -1,0 +1,10 @@
+template,accuracy,jumlah
+why is <topic> significant in its field,0.30504908835904626,1426
+how would you design a solution involving <topic>,0.33229166666666665,960
+what are the advantages of using <topic>,0.34454358270418667,1457
+how does <topic> differ from related approaches,0.3536754507628294,1442
+how would you evaluate <topic> in a complex real-world situation,0.3547430830039526,1012
+how could <topic> be adapted to a challenging real-world scenario,0.35541535226077814,951
+what is <topic>,0.4890282131661442,1276
+what role does <topic> play,0.5015290519877675,1308
+where is <topic> commonly used,0.5093572009764036,1229

@@ -1,0 +1,5 @@
+82% kesalahan terjadi antar level bersebelahan (indikasi batas antar level yang kabur).
+Recall terendah: L4 (0.08), dengan 11419 sampel train.
+Rata-rata panjang soal: benar 13.5 kata, salah 14.0 kata.
+0% kesalahan memiliki confidence > 0.8 (periksa ambiguitas teks atau konsistensi label).
+91% soal yang salah diawali kata yang pada train dipakai oleh lebih dari satu kelas.

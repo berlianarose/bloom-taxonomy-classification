@@ -1,0 +1,10 @@
+template,accuracy,jumlah
+why is <topic> important,0.1216,1250
+what limitations of <topic> could become significant in practice,0.8997867803837953,938
+how could <topic> be redesigned for better performance,1.0,959
+give an example related to <topic>,1.0,1195
+how could a complex problem involving <topic> be solved,1.0,990
+what are the advantages of using <topic>,1.0,1457
+what differences can be observed when applying <topic>,1.0,1528
+how can <topic> be applied to a practical problem,1.0,1485
+what is a common example of <topic>,1.0,1294

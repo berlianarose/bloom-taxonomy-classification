@@ -1,0 +1,80 @@
+{
+  "seed": 42,
+  "base": {
+    "rnn": {
+      "epochs": 8,
+      "batch_size": 128,
+      "lr": 0.001,
+      "weight_decay": 0.01,
+      "dropout": 0.3,
+      "embed_dim": 128,
+      "hidden": 128,
+      "layers": 1,
+      "max_len": 128
+    },
+    "lstm": {
+      "epochs": 8,
+      "batch_size": 128,
+      "lr": 0.001,
+      "weight_decay": 0.01,
+      "dropout": 0.3,
+      "embed_dim": 128,
+      "hidden": 128,
+      "layers": 1,
+      "max_len": 128
+    },
+    "distilbert": {
+      "epochs": 3,
+      "batch_size": 32,
+      "lr": 3e-05,
+      "weight_decay": 0.01,
+      "dropout": 0.2,
+      "max_len": 128
+    }
+  },
+  "tuning": {
+    "rnn": [
+      {},
+      {
+        "dropout": 0.5,
+        "lr": 0.002
+      },
+      {
+        "hidden": 256,
+        "dropout": 0.4,
+        "lr": 0.0007
+      }
+    ],
+    "lstm": [
+      {},
+      {
+        "dropout": 0.5,
+        "lr": 0.002
+      },
+      {
+        "hidden": 256,
+        "dropout": 0.4,
+        "lr": 0.0007
+      }
+    ],
+    "distilbert": [
+      {},
+      {
+        "lr": 5e-05
+      },
+      {
+        "lr": 2e-05,
+        "dropout": 0.3
+      }
+    ]
+  },
+  "oversample_ratio": 0.8,
+  "split_mode": "template",
+  "bert": "distilbert-base-uncased",
+  "versions": {
+    "python": "3.13.18",
+    "torch": "2.14.1+cu130",
+    "transformers": "5.24.1",
+    "sklearn": "1.6.1"
+  }
+}
