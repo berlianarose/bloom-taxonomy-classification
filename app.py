@@ -600,9 +600,15 @@ with tab1:
     st.markdown("---")
     st.subheader("Ringkasan Dataset")
     df_test_info = baca_data_test()
-    total_train = len(pd.read_csv(DATA_DIR / "train.csv")) if (DATA_DIR / "train.csv").exists() else 0
-    total_val = len(pd.read_csv(DATA_DIR / "val.csv")) if (DATA_DIR / "val.csv").exists() else 0
-    total_test = len(df_test_info)
+
+    # Sesuaikan dengan nama file di folder data/
+    train_path = DATA_DIR / "bloom_train.csv"
+    val_path = DATA_DIR / "bloom_val.csv"
+    test_path = DATA_DIR / "bloom_test.csv"
+
+    total_train = len(pd.read_csv(train_path)) if train_path.exists() else 0
+    total_val = len(pd.read_csv(val_path)) if val_path.exists() else 0
+    total_test = len(pd.read_csv(test_path)) if test_path.exists() else len(df_test_info)
     total_all = total_train + total_val + total_test
 
     if total_all > 0:
