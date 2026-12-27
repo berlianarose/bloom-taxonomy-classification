@@ -98,8 +98,6 @@ Seluruh hasil perbandingan metrik evaluasi (**Accuracy**, **Precision Macro**, *
 - **Tab `Detail Evaluasi`:** Menyajikan *Confusion Matrix* dengan pewarnaan *heatmap*, *Classification Report*, serta sampel prediksi data uji.
 - **Tab `Demo Interaktif`:** Menyajikan prediksi dari ketiga model sekaligus beserta tingkat *confidence* dan penjelasan **XAI (LIME)** yang menyoroti kata pendukung (hijau) dan kata pelemah (merah) prediksi utama.
 
-*(Untuk memperbarui ringkasan angka pada tabel README, salin baris hasil akhir dari `comparison/all_results.csv` ke bagian ini.)*
-
 ---
 
 ## 5. Live Demo Link
