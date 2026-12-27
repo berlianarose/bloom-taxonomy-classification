@@ -159,7 +159,18 @@ def muat_model(nama):
             return {"input_ids": torch.tensor([[vocab.get(t, 1) for t in token] or [1]])}
 
     model = Net()
-    bobot = torch.load(MODEL_DIR / f"{nama}.pt", map_location="cpu", weights_only=True)
+
+    if nama == "DistilBERT":
+        from huggingface_hub import hf_hub_download
+
+        bobot_path = hf_hub_download(
+            repo_id="roseanne04/bloom-distilbert",
+            filename="DistilBERT.pt"
+        )
+    else:
+        bobot_path = MODEL_DIR / f"{nama}.pt"
+
+    bobot = torch.load(bobot_path, map_location="cpu", weights_only=True)
     model.load_state_dict(bobot)
     model.eval()
     return model, siapkan
