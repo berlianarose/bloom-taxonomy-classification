@@ -54,9 +54,8 @@ Aplikasi Streamlit akan otomatis memuat model dari folder lokal (`runs/` atau `b
 
 3. **Jalankan dashboard Streamlit**
    ```bash
-   streamlit run app_2.py
+   streamlit run app.py
    ```
-   *(Sesuaikan nama file menjadi `app.py` jika file utama sudah diubah namanya.)*
 
 ## Struktur Repositori
 
@@ -64,7 +63,7 @@ Aplikasi Streamlit akan otomatis memuat model dari folder lokal (`runs/` atau `b
 bloom-taxonomy-classification/
 ├── comparison/          # Tabel ringkasan metrik evaluasi (all_results.csv)
 ├── data/                # Dataset split untuk pratinjau & sampel demo
-├── app_2.py             # Kode utama dashboard Streamlit
+├── app.py             # Kode utama dashboard Streamlit
 ├── requirements.txt     # Daftar dependensi Python
 ├── .gitignore
 └── README.md
