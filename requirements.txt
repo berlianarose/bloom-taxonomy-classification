@@ -4,3 +4,4 @@ torch
 transformers
 matplotlib
 huggingface_hub
+lime

@@ -1,6 +1,7 @@
 import json
 import re
 from pathlib import Path
+from lime.lime_text import LimeTextExplainer
 
 import pandas as pd
 import streamlit as st
@@ -46,6 +47,146 @@ EXPERIMENT_INFO = [
     ("E4", "Metadata Input", "Menambahkan fitur metadata (subject, topic, question_type) bersama teks pertanyaan."),
     ("E5", "Final (Metadata + Tuning)", "Kombinasi metadata dan penyesuaian hyperparameter terbaik (dipilih berdasarkan Validation Macro F1)."),
 ]
+
+# Nilai unik default dari questions.csv (langsung tampil meski CSV tidak ada / cache lama)
+DEFAULT_METADATA = {
+    "subject": [
+        "Accounting",
+        "Artificial Intelligence",
+        "Biology",
+        "Chemistry",
+        "Computer Science",
+        "Economics",
+        "Geography",
+        "History",
+        "Mathematics",
+        "Physics",
+        "Psychology",
+    ],
+    "topic": [
+        "European history",
+        "Indian history",
+        "Indian independence",
+        "Python programming",
+        "SQL",
+        "agriculture",
+        "algorithms",
+        "ancient civilizations",
+        "artificial intelligence",
+        "atomic structure",
+        "auditing",
+        "balance sheet",
+        "behavioral psychology",
+        "biotechnology",
+        "calculus",
+        "cash flow",
+        "cell biology",
+        "chemical bonding",
+        "chemical equilibrium",
+        "chemical reactions",
+        "climate",
+        "cognitive psychology",
+        "colonialism",
+        "computer networks",
+        "computer vision",
+        "cost accounting",
+        "cybersecurity",
+        "data structures",
+        "database management",
+        "deep learning",
+        "demand and supply",
+        "depreciation",
+        "developmental psychology",
+        "differential equations",
+        "discrete mathematics",
+        "ecology",
+        "economic growth",
+        "electrochemistry",
+        "electromagnetism",
+        "emotion",
+        "energy",
+        "environmental geography",
+        "evolution",
+        "expert systems",
+        "financial accounting",
+        "financial statements",
+        "fiscal policy",
+        "fluid mechanics",
+        "generative AI",
+        "genetics",
+        "geometry",
+        "gravitation",
+        "human behavior",
+        "human physiology",
+        "immunology",
+        "industrial revolution",
+        "inflation",
+        "inorganic chemistry",
+        "international trade",
+        "journal entries",
+        "learning theories",
+        "ledger",
+        "linear algebra",
+        "machine learning",
+        "macroeconomics",
+        "market structures",
+        "matrices",
+        "mechanics",
+        "medieval history",
+        "memory",
+        "microbiology",
+        "microeconomics",
+        "modern history",
+        "molecular biology",
+        "monetary policy",
+        "motion",
+        "motivation",
+        "mountains",
+        "natural language processing",
+        "natural resources",
+        "neural networks",
+        "number theory",
+        "oceanography",
+        "operating systems",
+        "optics",
+        "organic chemistry",
+        "periodic table",
+        "personality",
+        "physical chemistry",
+        "physical geography",
+        "plant biology",
+        "political history",
+        "population geography",
+        "probability",
+        "quantum physics",
+        "reinforcement learning",
+        "rivers",
+        "robotics",
+        "social psychology",
+        "software engineering",
+        "solutions",
+        "statistics",
+        "thermodynamics",
+        "trial balance",
+        "trigonometry",
+        "unemployment",
+        "urbanization",
+        "waves",
+        "web development",
+        "world wars",
+    ],
+    "question_type": [
+        "Analytical",
+        "Application",
+        "Case Study",
+        "Comparison",
+        "Conceptual",
+        "Definition",
+        "Design",
+        "Evaluation",
+        "Recall",
+    ],
+}
 
 TOKEN_RE = re.compile(r"\[sep\]|\w+|[^\w\s]")
 
@@ -276,6 +417,56 @@ def prediksi(bundle: dict, question: str, subject: str = "", topic: str = "", qu
     return pd.Series(probs, index=bundle["labels"])
 
 
+def jalankan_lime(bundle: dict, question: str, subject: str = "", topic: str = "", question_type: str = "", num_samples: int = 100):
+    """Menjalankan LIME Text Explainer untuk label prediksi tertinggi (top_labels=1)."""
+    explainer = LimeTextExplainer(class_names=bundle["labels"])
+
+    def predict_proba_batch(texts):
+        hasil = []
+        for t in texts:
+            probs = prediksi(bundle, t, subject, topic, question_type)
+            hasil.append(probs.values)
+        return pd.DataFrame(hasil).to_numpy()
+
+    exp = explainer.explain_instance(
+        text_instance=question,
+        classifier_fn=predict_proba_batch,
+        num_features=6,
+        num_samples=num_samples,
+        top_labels=1,
+    )
+    top_label_idx = exp.top_labels[0]
+    top_label_name = bundle["labels"][top_label_idx]
+    bobot_kata = exp.as_list(label=top_label_idx)
+    return top_label_name, bobot_kata
+
+
+def render_highlight_kalimat(question: str, bobot_kata: list) -> str:
+    """Membuat tampilan kalimat dengan highlight warna hijau (mendukung) / merah (melemahkan)."""
+    peta_bobot = {kata.lower(): skor for kata, skor in bobot_kata}
+    hasil_html = []
+    for token in question.split():
+        kunci = re.sub(r"[^\w]", "", token).lower()
+        skor = peta_bobot.get(kunci, 0.0)
+        if skor > 0.005:
+            hasil_html.append(
+                f'<span style="background-color:#dcfce7; color:#166534; padding:2px 6px; '
+                f'border-radius:4px; font-weight:600;">{token}</span>'
+            )
+        elif skor < -0.005:
+            hasil_html.append(
+                f'<span style="background-color:#fee2e2; color:#991b1b; padding:2px 6px; '
+                f'border-radius:4px; font-weight:600;">{token}</span>'
+            )
+        else:
+            hasil_html.append(token)
+    return (
+        '<div style="line-height:1.9; font-size:0.98rem; padding:0.75rem 1rem; '
+        'border:1px solid #e2e8f0; border-radius:8px; background:#f8fafc; margin-bottom:0.6rem;">'
+        f'{" ".join(hasil_html)}</div>'
+    )
+
+
 @st.cache_data
 def baca_csv(path, **kwargs):
     return pd.read_csv(path, **kwargs)
@@ -300,6 +491,38 @@ def baca_data_test():
         if csvs:
             return pd.read_csv(csvs[0]).reset_index(drop=True)
     return pd.DataFrame()
+
+
+@st.cache_data
+def baca_opsi_metadata():
+    """Mengambil nilai unik subject, topic, dan question_type dari dataset CSV."""
+    kandidat_file = [
+        BASE / "questions.csv",
+        DATA_DIR / "questions.csv",
+        DATA_DIR / "train.csv",
+        DATA_DIR / "val.csv",
+        DATA_DIR / "test.csv",
+    ]
+    opsi = {k: set(v) for k, v in DEFAULT_METADATA.items()}
+
+    for p in kandidat_file:
+        if not p.exists():
+            continue
+        try:
+            df_tmp = pd.read_csv(p, usecols=lambda c: c in opsi)
+            for col in opsi:
+                if col in df_tmp.columns:
+                    nilai = (
+                        df_tmp[col]
+                        .dropna()
+                        .astype(str)
+                        .str.strip()
+                    )
+                    opsi[col].update(v for v in nilai.unique() if v)
+        except Exception:
+            continue
+
+    return {k: sorted(v) for k, v in opsi.items()}
 
 
 def urutkan_model(df, col="model"):
@@ -516,6 +739,7 @@ with tab4:
     tab_manual, tab_sampel = st.tabs(["Input Teks Manual", "Sampel Data Testing"])
 
     question, subject, topic, question_type, label_asli = "", "", "", "", None
+    opsi_meta = baca_opsi_metadata()
 
     with tab_manual:
         teks_manual = st.text_area(
@@ -526,9 +750,24 @@ with tab4:
             key="input_manual",
         )
         m1, m2, m3 = st.columns(3)
-        subj_manual = m1.text_input("Subject (opsional)", "")
-        topic_manual = m2.text_input("Topic (opsional)", "")
-        qtype_manual = m3.text_input("Question Type (opsional)", "")
+        subj_manual = m1.selectbox(
+            "Subject (opsional)",
+            options=[""] + opsi_meta["subject"],
+            format_func=lambda x: "(Tidak dipilih)" if x == "" else x,
+            key="subj_manual",
+        )
+        topic_manual = m2.selectbox(
+            "Topic (opsional)",
+            options=[""] + opsi_meta["topic"],
+            format_func=lambda x: "(Tidak dipilih)" if x == "" else x,
+            key="topic_manual",
+        )
+        qtype_manual = m3.selectbox(
+            "Question Type (opsional)",
+            options=[""] + opsi_meta["question_type"],
+            format_func=lambda x: "(Tidak dipilih)" if x == "" else x,
+            key="qtype_manual",
+        )
         tombol_manual = st.button("Analisis dengan Semua Model", type="primary", key="btn_manual")
 
     with tab_sampel:
@@ -683,4 +922,50 @@ with tab4:
                                 hide_index=True,
                                 use_container_width=True,
                             )
+                    st.markdown("---")
+
+                # ---------------- Penjelasan Model (XAI - LIME) untuk Ketiga Model ----------------
+                st.markdown("#### Penjelasan Model (XAI - LIME)")
+                st.caption(
+                    "Hijau berarti kata tersebut mendukung hasil prediksi utama model. "
+                    "Merah berarti kata tersebut menarik prediksi menjauh dari hasil utama. "
+                    "Ditampilkan berurutan untuk RNN, LSTM, dan DistilBERT."
+                )
+
+                for key, name in MODELS:
+                    if not outputs.get(name):
+                        continue
+                    st.markdown(f"**Model: {name}**")
+                    col_x1, col_x2 = st.columns(2)
+                    for col_x, task_x, judul_x in [
+                        (col_x1, "bloom", "Bloom Level"),
+                        (col_x2, "difficulty", "Difficulty"),
+                    ]:
+                        if task_x in outputs[name]:
+                            with col_x:
+                                with st.spinner(f"Menghitung penjelasan LIME untuk {name} ({judul_x})..."):
+                                    bundle_x = muat_model(task_x, key)
+                                    label_utama, bobot_kata = jalankan_lime(
+                                        bundle_x, question, subject, topic, question_type
+                                    )
+                                    st.markdown(f"*{judul_x} — Prediksi Utama:* **{label_utama}**")
+                                    st.markdown(
+                                        render_highlight_kalimat(question, bobot_kata),
+                                        unsafe_allow_html=True,
+                                    )
+                                    df_lime = pd.DataFrame(
+                                        [
+                                            {
+                                                "Kata": kata,
+                                                "Pengaruh": "Mendukung" if skor > 0.005 else ("Melemahkan" if skor < -0.005 else "Netral"),
+                                                "Skor": skor,
+                                            }
+                                            for kata, skor in bobot_kata
+                                        ]
+                                    )
+                                    st.dataframe(
+                                        df_lime.style.format({"Skor": "{:+.4f}"}),
+                                        hide_index=True,
+                                        use_container_width=True,
+                                    )
                     st.markdown("---")
