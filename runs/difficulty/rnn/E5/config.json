@@ -1,0 +1,27 @@
+{
+  "task": "difficulty",
+  "model": "rnn",
+  "imbalance": "cw_os",
+  "use_extras": false,
+  "epochs": 8,
+  "batch_size": 128,
+  "lr": 0.0007,
+  "weight_decay": 0.01,
+  "dropout": 0.4,
+  "embed_dim": 128,
+  "hidden": 256,
+  "layers": 1,
+  "max_len": 128,
+  "labels": [
+    "Easy",
+    "Medium",
+    "Hard"
+  ],
+  "extras": [],
+  "class_weights": [
+    1.0497139692306519,
+    0.8792000412940979,
+    1.0989470481872559
+  ],
+  "train_rows": 54688
+}

@@ -1,0 +1,33 @@
+{
+  "task": "bloom",
+  "model": "rnn",
+  "imbalance": "cw",
+  "use_extras": false,
+  "epochs": 8,
+  "batch_size": 128,
+  "lr": 0.001,
+  "weight_decay": 0.01,
+  "dropout": 0.3,
+  "embed_dim": 128,
+  "hidden": 128,
+  "layers": 1,
+  "max_len": 128,
+  "labels": [
+    "L1",
+    "L2",
+    "L3",
+    "L4",
+    "L5",
+    "L6"
+  ],
+  "extras": [],
+  "class_weights": [
+    1.0036202669143677,
+    0.5488918423652649,
+    1.2361910343170166,
+    0.7526053190231323,
+    1.936457872390747,
+    1.8950386047363281
+  ],
+  "train_rows": 51564
+}

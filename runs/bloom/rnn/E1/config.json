@@ -1,0 +1,26 @@
+{
+  "task": "bloom",
+  "model": "rnn",
+  "imbalance": "none",
+  "use_extras": false,
+  "epochs": 8,
+  "batch_size": 128,
+  "lr": 0.001,
+  "weight_decay": 0.01,
+  "dropout": 0.3,
+  "embed_dim": 128,
+  "hidden": 128,
+  "layers": 1,
+  "max_len": 128,
+  "labels": [
+    "L1",
+    "L2",
+    "L3",
+    "L4",
+    "L5",
+    "L6"
+  ],
+  "extras": [],
+  "class_weights": null,
+  "train_rows": 51564
+}

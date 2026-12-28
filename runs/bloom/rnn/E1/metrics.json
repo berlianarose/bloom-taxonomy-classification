@@ -1,0 +1,39 @@
+{
+  "hash": "b44243e62d8a72d1223b31ba3ec8ff7d",
+  "task": "bloom",
+  "model": "rnn",
+  "best_epoch": 3,
+  "config": {
+    "task": "bloom",
+    "model": "rnn",
+    "imbalance": "none",
+    "use_extras": false,
+    "epochs": 8,
+    "batch_size": 128,
+    "lr": 0.001,
+    "weight_decay": 0.01,
+    "dropout": 0.3,
+    "embed_dim": 128,
+    "hidden": 128,
+    "layers": 1,
+    "max_len": 128
+  },
+  "val": {
+    "accuracy": 0.381708307026247,
+    "precision_macro": 0.3216765395962077,
+    "recall_macro": 0.33340515226314404,
+    "f1_macro": 0.320657750666889,
+    "precision_weighted": 0.3614755026655755,
+    "recall_weighted": 0.381708307026247,
+    "f1_weighted": 0.36408679308781466
+  },
+  "test": {
+    "accuracy": 0.36569930386041044,
+    "precision_macro": 0.46895732454472777,
+    "recall_macro": 0.31567360890049406,
+    "f1_macro": 0.301512685674153,
+    "precision_weighted": 0.42629231023481867,
+    "recall_weighted": 0.36569930386041044,
+    "f1_weighted": 0.3452965340137866
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "task": "difficulty",
+  "model": "distilbert",
+  "imbalance": "none",
+  "use_extras": true,
+  "epochs": 3,
+  "batch_size": 32,
+  "lr": 3e-05,
+  "weight_decay": 0.01,
+  "dropout": 0.2,
+  "max_len": 128,
+  "labels": [
+    "Easy",
+    "Medium",
+    "Hard"
+  ],
+  "extras": [
+    "subject",
+    "topic",
+    "question_type"
+  ],
+  "class_weights": null,
+  "train_rows": 51558
+}

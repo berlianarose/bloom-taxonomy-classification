@@ -1,0 +1,39 @@
+{
+  "hash": "148efe9d76064df970390b4f3d3931a8",
+  "task": "difficulty",
+  "model": "lstm",
+  "best_epoch": 1,
+  "config": {
+    "task": "difficulty",
+    "model": "lstm",
+    "imbalance": "none",
+    "use_extras": false,
+    "epochs": 8,
+    "batch_size": 128,
+    "lr": 0.001,
+    "weight_decay": 0.01,
+    "dropout": 0.3,
+    "embed_dim": 128,
+    "hidden": 128,
+    "layers": 1,
+    "max_len": 128
+  },
+  "val": {
+    "accuracy": 0.6615120274914089,
+    "precision_macro": 0.7190720716066966,
+    "recall_macro": 0.6614940895027835,
+    "f1_macro": 0.6666381855641855,
+    "precision_weighted": 0.7437798310893462,
+    "recall_weighted": 0.6615120274914089,
+    "f1_weighted": 0.680879816821466
+  },
+  "test": {
+    "accuracy": 0.6841204037490988,
+    "precision_macro": 0.8097304554453907,
+    "recall_macro": 0.6659724791755615,
+    "f1_macro": 0.6774032976038985,
+    "precision_weighted": 0.7789592032689595,
+    "recall_weighted": 0.6841204037490988,
+    "f1_weighted": 0.669541240075819
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "hash": "cba3b3f85f0d991f56d61db30b300de6",
+  "task": "difficulty",
+  "model": "distilbert",
+  "best_epoch": 3,
+  "config": {
+    "task": "difficulty",
+    "model": "distilbert",
+    "imbalance": "cw_os",
+    "use_extras": false,
+    "epochs": 3,
+    "batch_size": 32,
+    "lr": 3e-05,
+    "weight_decay": 0.01,
+    "dropout": 0.2,
+    "max_len": 128
+  },
+  "val": {
+    "accuracy": 0.5776813166937963,
+    "precision_macro": 0.6664987107610059,
+    "recall_macro": 0.592864677589923,
+    "f1_macro": 0.5953029223606411,
+    "precision_weighted": 0.6912854228821602,
+    "recall_weighted": 0.5776813166937963,
+    "f1_weighted": 0.6021875359856533
+  },
+  "test": {
+    "accuracy": 0.8335436193222783,
+    "precision_macro": 0.9015113258396342,
+    "recall_macro": 0.8200003193442097,
+    "f1_macro": 0.8377204514203833,
+    "precision_weighted": 0.8812809015094826,
+    "recall_weighted": 0.8335436193222783,
+    "f1_weighted": 0.8333839874879411
+  }
+}

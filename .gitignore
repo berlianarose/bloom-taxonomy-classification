@@ -20,17 +20,17 @@ upload_hf.py
 Thumbs.db
 
 # Model & eksperimen besar (disimpan di Hugging Face / lokal)
-runs/
 tuning/
 best_models/
 
-# Tetap abaikan bobot model besar
+# Abaikan semua isi runs/ dulu, lalu izinkan folder + file CSV & JSON saja
+runs/*
+!runs/**/
+!runs/**/*.csv
+!runs/**/*.json
+
+# Pastikan bobot model besar tetap diabaikan
 runs/**/*.pt
 runs/**/*.pth
 runs/**/*.bin
 runs/**/*.safetensors
-
-# Izinkan file CSV & folder struktur evaluasi
-!runs/**/
-!runs/**/*.csv
-!runs/**/*.json

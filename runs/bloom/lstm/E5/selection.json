@@ -1,0 +1,19 @@
+{
+  "imbalance_from": "E1",
+  "use_extras": true,
+  "chosen_config": {
+    "task": "bloom",
+    "model": "lstm",
+    "imbalance": "none",
+    "use_extras": true,
+    "epochs": 8,
+    "batch_size": 128,
+    "lr": 0.001,
+    "weight_decay": 0.01,
+    "dropout": 0.3,
+    "embed_dim": 128,
+    "hidden": 128,
+    "layers": 1,
+    "max_len": 128
+  }
+}

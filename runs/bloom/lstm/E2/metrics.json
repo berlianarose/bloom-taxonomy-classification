@@ -1,0 +1,39 @@
+{
+  "hash": "121cd00e0b248e2c6e6a0a6e32f9e179",
+  "task": "bloom",
+  "model": "lstm",
+  "best_epoch": 1,
+  "config": {
+    "task": "bloom",
+    "model": "lstm",
+    "imbalance": "cw",
+    "use_extras": false,
+    "epochs": 8,
+    "batch_size": 128,
+    "lr": 0.001,
+    "weight_decay": 0.01,
+    "dropout": 0.3,
+    "embed_dim": 128,
+    "hidden": 128,
+    "layers": 1,
+    "max_len": 128
+  },
+  "val": {
+    "accuracy": 0.34084964372688736,
+    "precision_macro": 0.3052500027951645,
+    "recall_macro": 0.37255153920031997,
+    "f1_macro": 0.2952185403948604,
+    "precision_weighted": 0.3646020620213351,
+    "recall_weighted": 0.34084964372688736,
+    "f1_weighted": 0.31202080065817894
+  },
+  "test": {
+    "accuracy": 0.3464424554741886,
+    "precision_macro": 0.26269823564289024,
+    "recall_macro": 0.41242209469246033,
+    "f1_macro": 0.27698111490311855,
+    "precision_weighted": 0.2975621013694549,
+    "recall_weighted": 0.3464424554741886,
+    "f1_weighted": 0.26644769978300004
+  }
+}

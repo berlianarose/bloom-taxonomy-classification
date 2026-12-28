@@ -1,0 +1,30 @@
+{
+  "task": "bloom",
+  "model": "distilbert",
+  "imbalance": "cw_os",
+  "use_extras": false,
+  "epochs": 3,
+  "batch_size": 32,
+  "lr": 3e-05,
+  "weight_decay": 0.01,
+  "dropout": 0.2,
+  "max_len": 128,
+  "labels": [
+    "L1",
+    "L2",
+    "L3",
+    "L4",
+    "L5",
+    "L6"
+  ],
+  "extras": [],
+  "class_weights": [
+    1.0416600704193115,
+    0.833354651927948,
+    1.0416600704193115,
+    1.0416600704193115,
+    1.0416600704193115,
+    1.0416600704193115
+  ],
+  "train_rows": 78287
+}

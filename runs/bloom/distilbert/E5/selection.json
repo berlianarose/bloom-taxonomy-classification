@@ -1,0 +1,16 @@
+{
+  "imbalance_from": "E1",
+  "use_extras": false,
+  "chosen_config": {
+    "task": "bloom",
+    "model": "distilbert",
+    "imbalance": "none",
+    "use_extras": false,
+    "epochs": 3,
+    "batch_size": 32,
+    "lr": 3e-05,
+    "weight_decay": 0.01,
+    "dropout": 0.2,
+    "max_len": 128
+  }
+}
